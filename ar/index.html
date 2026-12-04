@@ -56,7 +56,8 @@ import { MindARThree } from "mindar-image-three";
 const CFG = {
   x: 0.30, y: 0.10,     // 立つ位置（名刺の右上の余白あたり）
   scale: 0.34,          // 大きさ（1.0で身長が名刺の横幅の約1.5倍）
-  yaw: 0                // 向きの微調整（ラジアン）
+  yaw: 0,               // 向きの微調整（ラジアン）
+  smooth: 5             // 追従の強さ（小さいほどブレにくいが、ゆっくり付いてくる。3〜10くらい）
 };
 
 const $ = s => document.querySelector(s);
@@ -176,7 +177,7 @@ const easeOutBack = t => { t = Math.min(1, Math.max(0, t)); const c = 1.5; retur
 const DUR = { appear: .9, idle1: .7, down: 1.3, hold: 1.0, up: 1.7, idle2: 1.2 };
 const NEXT = { appear: 'idle1', idle1: 'down', down: 'hold', hold: 'up', up: 'idle2', idle2: 'done' };
 const LABEL = { appear: '登場', idle1: 'ごあいさつ', down: 'お辞儀', hold: 'お辞儀', up: '顔を上げます', idle2: '', done: '終わりました' };
-const DEPTH_DEG = 30;
+const DEPTH_DEG = 55;   // お辞儀の深さ（度）
 
 let state = 'done', timer = 0, clock = 0, wait = 0, bow = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -203,9 +204,9 @@ function update(dt) {
   ch.root.position.y = (1 - Math.min(1, appear)) * -.05;
   const breathe = Math.sin(clock * 2.1) * .006;
   ch.torsoPivot.rotation.x = depth * bow;                       // 上半身を前へ倒す
-  ch.torsoPivot.position.z = -.03 * bow;                        // 腰を少し引く
+  ch.torsoPivot.position.z = -.07 * bow;                        // 腰を少し引く
   ch.torsoPivot.scale.y = 1 + breathe;
-  ch.head.rotation.x = .16 * bow;                               // あごを軽く引く
+  ch.head.rotation.x = .28 * bow;                               // あごを軽く引く
   ch.torsoPivot.rotation.z = Math.sin(clock * .9) * .006 * (1 - bow);
 }
 
@@ -214,6 +215,7 @@ function update(dt) {
 const msg = $('#msg'), go = $('#go'), guide = $('#guide');
 let mindar = null;
 let ch = null;
+let syncSmooth = () => {};
 
 async function start() {
   go.disabled = true; msg.textContent = '準備しています…';
@@ -225,6 +227,7 @@ async function start() {
     mindar = new MindARThree({
       container: $('#ar'),
       imageTargetSrc: './targets.mind',
+      filterMinCF: 0.0002, filterBeta: 20,   // 小さいほどブレにくい（その分、動きへの追従は少し遅れます）
       uiLoading: 'no', uiScanning: 'no', uiError: 'no'
     });
     const { renderer, scene, camera } = mindar;
@@ -238,8 +241,23 @@ async function start() {
     const holder = new THREE.Group();
     holder.rotation.x = Math.PI / 2; holder.rotation.y = CFG.yaw;
     holder.position.set(CFG.x, CFG.y, 0); holder.scale.setScalar(CFG.scale);
-    holder.add(ch.root); anchor.group.add(holder);
+    holder.add(ch.root);
+    // MindARが出す位置・向きをそのまま使わず、なめらかに追いかける入れ物に載せる（ブレ対策）
+    const smooth = new THREE.Group(); smooth.matrixAutoUpdate = true; smooth.visible = false;
+    smooth.add(holder); scene.add(smooth);
     anchor.group.visible = false;
+    const tp = new THREE.Vector3(), tq = new THREE.Quaternion(), ts = new THREE.Vector3();
+    let fresh = true;
+    syncSmooth = dt => {
+      if (!anchor.group.visible) { smooth.visible = false; fresh = true; return; }
+      anchor.group.matrix.decompose(tp, tq, ts);
+      if (fresh) { smooth.position.copy(tp); smooth.quaternion.copy(tq); smooth.scale.copy(ts); fresh = false; }
+      else {
+        const k = 1 - Math.exp(-dt * CFG.smooth);
+        smooth.position.lerp(tp, k); smooth.quaternion.slerp(tq, k); smooth.scale.lerp(ts, k);
+      }
+      smooth.visible = true;
+    };
 
     anchor.onTargetFound = () => { guide.classList.add('hide'); play(); };
     anchor.onTargetLost = () => { guide.classList.remove('hide'); };
@@ -252,6 +270,7 @@ async function start() {
     renderer.setAnimationLoop(() => {
       const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
       update(dt);
+      syncSmooth(dt);
       renderer.render(scene, camera);
     });
   } catch (e) {
