@@ -168,8 +168,6 @@ function buildCharacter() {
   bob.position.set(0, .12, 0); head.add(bob);
   return { root, body, torsoPivot, head };
 }
-const ch = buildCharacter();
-scene.add(ch.root);
 
 
 /* ---------- 動き：登場 → お辞儀 → 戻る ---------- */
@@ -187,6 +185,7 @@ function setState(s) { state = s; timer = 0; }
 function play() { bow = 0; wait = 0; setState('appear'); }
 
 function update(dt) {
+  if (!ch) return;
   clock += dt; timer += dt;
   const depth = THREE.MathUtils.degToRad(DEPTH_DEG);
   let appear = 1;
@@ -214,6 +213,7 @@ function update(dt) {
 /* ---------- MindAR ---------- */
 const msg = $('#msg'), go = $('#go'), guide = $('#guide');
 let mindar = null;
+let ch = null;
 
 async function start() {
   go.disabled = true; msg.textContent = '準備しています…';
@@ -233,7 +233,7 @@ async function start() {
     const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(.5, -1, 2); scene.add(sun);
 
     const anchor = mindar.addAnchor(0);
-    const ch = buildCharacter();
+    ch = buildCharacter();
     // キャラクターの「上」を名刺の面から立ち上がる向きにし、正面を名刺の下側（読む人側）へ向ける
     const holder = new THREE.Group();
     holder.rotation.x = Math.PI / 2; holder.rotation.y = CFG.yaw;
@@ -244,7 +244,6 @@ async function start() {
     anchor.onTargetFound = () => { guide.classList.add('hide'); play(); };
     anchor.onTargetLost = () => { guide.classList.remove('hide'); };
 
-    window.ch = ch;
     await mindar.start();
     $('#start').style.display = 'none';
     guide.classList.remove('hide');
