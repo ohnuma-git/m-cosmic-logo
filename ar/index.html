@@ -184,24 +184,35 @@ function buildCharacter() {
     g.rotation.z = sx * -.06; return g; };
   const armL = mkArm(-1), armR = mkArm(1);
 
-  // 頭（顔なし）＋髪（上は黒、横・後ろはグレー）＋めがね
+  // 頭：参考の絵のようなローポリ（面の少ない多面体）＋四角い髪のブロック＋めがね
   const head = new THREE.Group(); head.position.set(0, rel(115), 0); torsoPivot.add(head);
-  head.add(ell(66, 72, 64, M.skin, 0, 0, 0, 12, 9));
-  for (const sx of [-1, 1]) head.add(ell(8, 17, 11, M.skin, sx * Lq(68), -Lq(2), -Lq(2), 8, 6));
-  const side = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8, Math.PI * .7, Math.PI * 1.6, .85, 1.25), M.hairSide);
-  side.material = M.hairSide.clone(); side.material.side = THREE.DoubleSide;
-  side.scale.set(Lq(69), Lq(75), Lq(67)); side.position.y = Lq(2); head.add(side);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 7, 0, Math.PI * 2, 0, 1.0), M.hairTop);
-  cap.material = M.hairTop.clone(); cap.material.side = THREE.DoubleSide;
-  cap.scale.set(Lq(72), Lq(86), Lq(71)); cap.position.set(0, Lq(4), -Lq(2)); cap.rotation.x = -.12; head.add(cap);
+  const S = .935, hx = xr => (xr - 124) * S * k, hy = yr => (115 - (15 + (yr - 38) * S)) * k, hl = v => v * S * k;
+  const prof = [[0, 222], [55, 222], [60, 205], [67, 172], [58, 135], [47, 100], [34, 74], [0, 70]];
+  const rAt = yr => { for (let i = 0; i < prof.length - 1; i++) { const [r0, y0] = prof[i], [r1, y1] = prof[i + 1];
+      if ((yr - y0) * (yr - y1) <= 0) return r0 + (r1 - r0) * (yr - y0) / ((y1 - y0) || 1); } return 50; };
+  const skinMat = M.skin.clone(); skinMat.side = THREE.DoubleSide;
+  const face = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(hl(r), hy(y))), 8), skinMat);
+  face.rotation.y = Math.PI / 8; head.add(face);                      // 正面が平らな面になるように回す
+  const box = (w, h, d, m, xr, yr, z, rz = 0, ry = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(hl(w), hl(h), hl(d)), m);
+    o.position.set(hx(xr), hy(yr), z); o.rotation.z = rz; o.rotation.y = ry; head.add(o); return o; };
+  // 耳
+  for (const sx of [-1, 1]) { const e = ell(9, 18, 12, M.skin, sx * (hl(rAt(150)) + Lq(3)), hy(150), -Lq(2), 6, 5); head.add(e); }
+  // 髪：上の黒いブロック、左へ流れる前髪、横のグレー、後ろのグレー
+  box(84, 48, 124, M.hairTop, 137, 62, 0, -.12);
+  box(32, 84, 110, M.hairTop, 83, 90, 0, -.45);
+  box(20, 30, 84, M.hairSide, 70, 114, -Lq(2), -.5);
+  box(30, 32, 84, M.hairSide, 170, 106, -Lq(2), .55);
+  box(118, 66, 44, M.hairSide, 124, 112, -hl(50));
+  // めがね
+  const zf = yr => hl(rAt(yr)) * Math.cos(Math.PI / 8) + Lq(1.5);
   for (const sx of [-1, 1]) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(Lq(15), Lq(1.6), 6, 18), M.frame);
-    ring.scale.y = .78; ring.position.set(sx * Lq(30), Lq(-6), Lq(57)); head.add(ring);
-    const temple = new THREE.Mesh(new THREE.CylinderGeometry(Lq(1.2), Lq(1.2), Lq(60), 5), M.frame);
-    temple.rotation.x = Math.PI / 2; temple.position.set(sx * Lq(46), Lq(-6), Lq(27)); head.add(temple);
+    ring.scale.y = .78; ring.position.set(sx * Lq(30), hy(140), zf(140)); head.add(ring);
+    const temple = new THREE.Mesh(new THREE.CylinderGeometry(Lq(1.2), Lq(1.2), Lq(56), 5), M.frame);
+    temple.rotation.x = Math.PI / 2; temple.position.set(sx * Lq(46), hy(140), zf(140) - Lq(28)); head.add(temple);
   }
   { const br = new THREE.Mesh(new THREE.CylinderGeometry(Lq(1.3), Lq(1.3), Lq(14), 5), M.frame);
-    br.rotation.z = Math.PI / 2; br.position.set(0, Lq(-3), Lq(57)); head.add(br); }
+    br.rotation.z = Math.PI / 2; br.position.set(0, hy(137), zf(140)); head.add(br); }
   return { root, body, torsoPivot, head, armL, armR, ears: [] };
 }
 
