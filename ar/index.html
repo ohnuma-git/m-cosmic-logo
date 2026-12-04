@@ -56,6 +56,7 @@ import { MindARThree } from "mindar-image-three";
 const CFG = {
   x: 0.30, y: 0.10,     // 立つ位置（名刺の右上の余白あたり）
   scale: 0.34,          // 大きさ（1.0で身長が名刺の横幅の約1.5倍）
+  face: true,           // false にすると顔なし（のっぺらぼう）
   yaw: 0,               // 向きの微調整（ラジアン）
   smooth: 5             // 追従の強さ（小さいほどブレにくいが、ゆっくり付いてくる。3〜10くらい）
 };
@@ -120,54 +121,66 @@ function buildBob(Rh, bangsY, bottomY, nPhi = 72, nS = 28) {
 }
 
 function buildCharacter() {
-  const root = new THREE.Group();        // 登場時の拡大や向きはここ
+  /* 画像の寸法（px）から作ったオリジナルキャラクター。身長を約1.4に換算 */
+  const k = 0.00462, X = p => (p - 213) * k, Y = p => (318 - p) * k, Lq = p => p * k;
+  const BODY = new THREE.MeshStandardMaterial({ color: '#8fb0ea', roughness: .85, metalness: 0 });
+  const EAR = new THREE.MeshStandardMaterial({ color: '#8fb0ea', roughness: .85, metalness: 0 });
+  const INK = new THREE.MeshStandardMaterial({ color: '#25304f', roughness: .5, metalness: 0 });
+  const BLUSH = new THREE.MeshStandardMaterial({ color: '#f4a7b9', roughness: .9, metalness: 0 });
+  const ell = (rx, ry, rz, m, x, y, z) => {
+    const o = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), m);
+    o.scale.set(Lq(rx), Lq(ry), Lq(rz)); o.position.set(x, y, z); return o; };
+
+  const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
 
   // 足元の影
   { const c = document.createElement('canvas'); c.width = c.height = 128;
     const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
     g.addColorStop(0, 'rgba(20,24,50,.35)'); g.addColorStop(1, 'rgba(20,24,50,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1),
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1),
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
-    s.rotation.x = -Math.PI / 2; s.position.y = .01; root.add(s); }
+    sh.rotation.x = -Math.PI / 2; sh.position.y = .01; root.add(sh); }
 
-  // 脚・靴・スカート（お辞儀では動かない下半身）
+  // 脚（下に向かって細くなる）・腰まわり（お辞儀では動かない）
   for (const sx of [-1, 1]) {
-    body.add(put(new THREE.CapsuleGeometry(.042, .38, 6, 12), C.leg, sx * .07, .3, 0));
-    const shoe = put(new THREE.SphereGeometry(.05, 14, 10), C.shoe, sx * .07, .035, .04);
-    shoe.scale.set(.9, .55, 1.8); body.add(shoe);
+    const cx = X(213 + sx * 45);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(Lq(21), Lq(13), Lq(50), 24), BODY);
+    leg.position.set(cx, Y(295), 0); leg.scale.z = .75; body.add(leg);
+    body.add(ell(13, 13, 11, BODY, cx, Y(305), 0));
   }
-  body.add(put(new THREE.CylinderGeometry(.165, .205, .42, 32), C.suit, 0, .73, 0));
+  const hip = new THREE.Mesh(new THREE.CylinderGeometry(Lq(71), Lq(66), Lq(40), 40), BODY);
+  hip.position.set(0, Y(252), 0); hip.scale.z = .52; body.add(hip);
 
-  // 上半身（腰を支点にお辞儀する）
-  const torsoPivot = new THREE.Group(); torsoPivot.position.set(0, .95, 0); body.add(torsoPivot);
-  const jacket = put(new THREE.CapsuleGeometry(.13, .2, 8, 20), C.suit, 0, .22, 0);
-  jacket.scale.set(1.12, 1, .8); torsoPivot.add(jacket);
-  // 白いシャツ（V字）
-  const tri = new THREE.Shape(); tri.moveTo(-.055, 0); tri.lineTo(.055, 0); tri.lineTo(0, -.12);
-  const shirt = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .6, side: THREE.DoubleSide }));
-  shirt.position.set(0, .43, .1); shirt.rotation.x = -.18; torsoPivot.add(shirt);
-  // 首
-  torsoPivot.add(put(new THREE.CylinderGeometry(.035, .04, .08, 14), C.skin, 0, .45, 0));
+  // 上半身（腰＝濃い破線の高さを支点にお辞儀する）
+  const torsoPivot = new THREE.Group(); torsoPivot.position.set(0, Y(240), 0); body.add(torsoPivot);
+  const rel = py => (240 - py) * k;                       // 腰からの高さ
+  torsoPivot.add(ell(72, 44, 38, BODY, 0, rel(212), 0));  // 胴
+  // 腕（体の横から斜め下へ）
+  const arm = (sx) => {
+    const A = new THREE.Vector3(sx * Lq(72), rel(196), 0), B = new THREE.Vector3(sx * Lq(116), rel(226), Lq(4));
+    const g = new THREE.Mesh(new THREE.CapsuleGeometry(Lq(11), Math.max(.001, A.distanceTo(B) - Lq(22)), 6, 14), BODY);
+    g.position.copy(A).add(B).multiplyScalar(.5);
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+    torsoPivot.add(g); return g; };
+  const armL = arm(-1), armR = arm(1);
 
-  // 腕：手は体の前で重ねる
-  const S = { r: V(-.15, .36, 0), l: V(.15, .36, 0) };
-  const H = { r: V(-.04, -.03, .17), l: V(.04, -.03, .17) };
-  const P = { r: V(-.7, -.4, -.7), l: V(.7, -.4, -.7) };
-  for (const k of ['r', 'l']) {
-    const E = ik(S[k], H[k], .26, .25, P[k]);
-    limb(torsoPivot, S[k], E, .042, C.suit);
-    limb(torsoPivot, E, H[k], .037, C.suit);
-    torsoPivot.add(put(new THREE.SphereGeometry(.038, 14, 12), C.skin, H[k].x, H[k].y, H[k].z));
+  // 頭（大きな楕円）＋小さな耳
+  const head = new THREE.Group(); head.position.set(0, rel(126), 0); torsoPivot.add(head);
+  head.add(ell(104, 95, 103, BODY, 0, 0, 0));
+  const ears = [];
+  for (const sx of [-1, 1]) {
+    const e = ell(11, 15, 9, EAR, sx * Lq(37), (126 - 29) * k, -Lq(4));
+    e.rotation.z = -sx * .18; head.add(e); ears.push(e);
   }
-
-  // 頭（顔はなし）＋ボブヘア
-  const head = new THREE.Group(); head.position.set(0, .49, 0); torsoPivot.add(head);
-  head.add(put(new THREE.SphereGeometry(.13, 32, 24), C.skin, 0, .12, 0));
-  // おかっぱ：頭を包むドーム＋まっすぐ下りる側面・後ろ髪、前髪は額で一直線
-  const bob = new THREE.Mesh(buildBob(.15, .04, -.085), C.bob);
-  bob.position.set(0, .12, 0); head.add(bob);
-  return { root, body, torsoPivot, head };
+  if (CFG.face) {
+    for (const sx of [-1, 1]) {
+      head.add(ell(5.5, 7, 4, INK, sx * Lq(33), -Lq(5), Lq(97)));
+      const bl = ell(14, 8, 3, BLUSH, sx * Lq(60), -Lq(24), Lq(79)); bl.rotation.y = sx * .6; head.add(bl);
+    }
+    head.add(ell(7, 3.5, 3, INK, 0, -Lq(24), Lq(99)));
+  }
+  return { root, body, torsoPivot, head, armL, armR, ears };
 }
 
 
@@ -177,7 +190,7 @@ const easeOutBack = t => { t = Math.min(1, Math.max(0, t)); const c = 1.5; retur
 const DUR = { appear: .9, idle1: .7, down: 1.3, hold: 1.0, up: 1.7, idle2: 1.2 };
 const NEXT = { appear: 'idle1', idle1: 'down', down: 'hold', hold: 'up', up: 'idle2', idle2: 'done' };
 const LABEL = { appear: '登場', idle1: 'ごあいさつ', down: 'お辞儀', hold: 'お辞儀', up: '顔を上げます', idle2: '', done: '終わりました' };
-const DEPTH_DEG = 55;   // お辞儀の深さ（度）
+const DEPTH_DEG = 42;   // お辞儀の深さ（度）
 
 let state = 'done', timer = 0, clock = 0, wait = 0, bow = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -204,10 +217,11 @@ function update(dt) {
   ch.root.position.y = (1 - Math.min(1, appear)) * -.05;
   const breathe = Math.sin(clock * 2.1) * .006;
   ch.torsoPivot.rotation.x = depth * bow;                       // 上半身を前へ倒す
-  ch.torsoPivot.position.z = -.07 * bow;                        // 腰を少し引く
+  ch.torsoPivot.position.z = -.05 * bow;                        // 腰を少し引く
   ch.torsoPivot.scale.y = 1 + breathe;
-  ch.head.rotation.x = .28 * bow;                               // あごを軽く引く
+  ch.head.rotation.x = .2 * bow;                               // あごを軽く引く
   ch.torsoPivot.rotation.z = Math.sin(clock * .9) * .006 * (1 - bow);
+  ch.ears.forEach((e, i) => { e.rotation.z = (i ? .18 : -.18) + Math.sin(clock * 2.4 + i) * .06 * (1 - bow); });
 }
 
 
