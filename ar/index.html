@@ -28,6 +28,20 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,
   <div id="msg" role="status" aria-live="polite"></div>
 </div>
 
+<script>
+/* モジュールが読み込めなかった場合でも、ボタンの反応と原因が分かるようにする */
+(function(){
+  var go=document.getElementById('go'), msg=document.getElementById('msg');
+  msg.textContent='ページを読み込み中です…';
+  go.addEventListener('click',function(){
+    if(window.__arStart){ window.__arStart(); return; }
+    msg.textContent='まだ部品を読み込めていません。数秒待ってからもう一度押してください。改善しない場合は、通信状況かOS/ブラウザのバージョン（iPhoneはiOS 16.4以降が必要）をご確認ください。';
+  });
+  window.addEventListener('error',function(ev){ if(!window.__arStart) msg.textContent='読み込みエラー: '+String(ev.message||ev.target&&ev.target.src||'').slice(0,100); },true);
+  setTimeout(function(){ if(!window.__arStart) msg.textContent='部品の読み込みに時間がかかっています。通信状況を確認するか、iPhoneはiOS 16.4以降・Safariでお試しください。'; },8000);
+})();
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js"></script>
 <script type="importmap">
 {"imports":{
  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -251,7 +265,7 @@ async function start() {
       : (name === 'NotFoundError' ? 'カメラが見つかりませんでした。' : '起動できませんでした。通信状況を確認して、もう一度お試しください。') + detail;
   }
 }
-go.addEventListener('click', start);
+window.__arStart = start; msg.textContent = '';
 addEventListener('unhandledrejection', ev => { if (!mindar) msg.textContent = '読み込みエラー: ' + String((ev.reason && ev.reason.message) || ev.reason).slice(0, 80); });
 addEventListener('error', ev => { if (!mindar) msg.textContent = '読み込みエラー: ' + String(ev.message).slice(0, 80); });
 </script>
