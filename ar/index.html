@@ -57,7 +57,9 @@ const CFG = {
   x: -0.12, y: 0.08,     // 立つ位置（名刺の右上の余白あたり）
   scale: 0.34,          // 大きさ（1.0で身長が名刺の横幅の約1.5倍）
   say: '誇れる会社に\nしよう！',   // お辞儀のあとの吹き出し（\\n で改行）
-  panel: { x: 0.31, y: 0.08, yaw: -0.35, width: 0.23, depth: 0.03 },   // 写真パネルの位置・向き・大きさ（名刺の横幅=1）
+  panel: { x: 0.31, y: 0.08, yaw: -0.35, width: 0.23, depth: 0.03, tilt: 60 },   // tilt: 名刺の面に対する角度（90=まっすぐ立つ、小さいほど後ろに倒れる）
+  charTilt: 90,         // キャラクターの角度（同じ意味。60にすると後ろに倒れる）
+    // 写真パネルの位置・向き・大きさ（名刺の横幅=1）
   yaw: 0,               // 向きの微調整（ラジアン）
   smooth: 5             // 追従の強さ（小さいほどブレにくいが、ゆっくり付いてくる。3〜10くらい）
 };
@@ -364,7 +366,7 @@ async function start() {
     ch = buildCharacter();
     // キャラクターの「上」を名刺の面から立ち上がる向きにし、正面を名刺の下側（読む人側）へ向ける
     const holder = new THREE.Group();
-    holder.rotation.x = Math.PI / 2; holder.rotation.y = CFG.yaw;
+    holder.rotation.x = THREE.MathUtils.degToRad(CFG.charTilt); holder.rotation.y = CFG.yaw;
     holder.position.set(CFG.x, CFG.y, 0); holder.scale.setScalar(CFG.scale);
     holder.add(ch.root);
     bubble = makeBubble(CFG.say); bubble.sprite.position.set(.1, 1.52, 0); holder.add(bubble.sprite);
@@ -372,7 +374,7 @@ async function start() {
     const smooth = new THREE.Group(); smooth.matrixAutoUpdate = true; smooth.visible = false;
     smooth.add(holder); scene.add(smooth);
     panel = makePanel(CFG.panel.width, CFG.panel.depth);
-    panel.outer.position.set(CFG.panel.x, CFG.panel.y, 0); panel.inner.rotation.y = CFG.panel.yaw;
+    panel.outer.position.set(CFG.panel.x, CFG.panel.y, 0); panel.outer.rotation.x = THREE.MathUtils.degToRad(CFG.panel.tilt); panel.inner.rotation.y = CFG.panel.yaw;
     smooth.add(panel.outer);
     anchor.group.visible = false;
     const tp = new THREE.Vector3(), tq = new THREE.Quaternion(), ts = new THREE.Vector3();
