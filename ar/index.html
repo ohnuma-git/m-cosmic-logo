@@ -57,9 +57,19 @@ const CFG = {
   x: -0.12, y: 0.08,     // 立つ位置（名刺の右上の余白あたり）
   scale: 0.34,          // 大きさ（1.0で身長が名刺の横幅の約1.5倍）
   say: '誇れる会社に\nしよう！',   // お辞儀のあとの吹き出し（\\n で改行）
-  panel: { x: 0.31, y: 0.08, yaw: -0.35, width: 0.23, depth: 0.03, tilt: 60 },   // tilt: 名刺の面に対する角度（90=まっすぐ立つ、小さいほど後ろに倒れる）
-  charTilt: 90,         // キャラクターの角度（同じ意味。60にすると後ろに倒れる）
-    // 写真パネルの位置・向き・大きさ（名刺の横幅=1）
+  /* ----- 写真パネル（名刺の横幅=1の座標） -----
+     x, y   : 名刺の上の位置（x=右が+、y=上が+）
+     yaw    : 左右の向き（ラジアン。0で正面、マイナスで左向き）
+     width  : パネルの横幅
+     tilt   : ★名刺の面に対するパネルの角度（度）
+              90 = 名刺からまっすぐ立つ / 60 = 少し後ろに倒れる
+              18 = 低く寝かせる（相談図の角度）/ 0 = 名刺にぴったり寝る
+              ※「後ろ」は名刺の上側（読む人から遠い側）。90より大きくすると手前に倒れる
+              ※ 上から見下ろして構えるなら、カメラの角度 ≒ 90 - tilt のとき、写真が真正面を向く
+              　（例：スマホを名刺に対して60°の高さで構える → tilt = 30 で真正面） */
+  panel: { x: 0.31, y: 0.08, yaw: -0.35, width: 0.23, depth: 0.03, tilt: 18 },
+  /* キャラクターの角度（panel.tilt と同じ意味）。90 = まっすぐ立つ */
+  charTilt: 90,
   yaw: 0,               // 向きの微調整（ラジアン）
   smooth: 5             // 追従の強さ（小さいほどブレにくいが、ゆっくり付いてくる。3〜10くらい）
 };
@@ -265,7 +275,7 @@ function update(dt) {
     case 'down': bow = ease(timer / DUR.down); break;
     case 'hold': bow = 1; break;
     case 'up': bow = 1 - ease(timer / DUR.up); break;
-    case 'done': wait += dt; bow = 0; if (wait > 2.5) play(); break;
+    case 'done': bow = 0; if (arVisible) { wait += dt; if (wait > 2.5) play(); } else wait = 0; break;   // 終わったあと、名刺が映っていればもう一度。映っていなければ待つ
     default: break;
   }
   if (DUR[state] && timer >= DUR[state]) setState(NEXT[state]);
@@ -276,7 +286,7 @@ function update(dt) {
     bubble.sprite.visible = a > .02;
     bubble.sprite.scale.set(bubble.w * Math.max(a, .001), bubble.h * Math.max(a, .001), 1);
   }
-  if (panel && arVisible) {
+  if (panel && showing) {
     const pa = state === 'appear' ? easeOutBack((timer - .3) / .6) : 1;
     panel.outer.scale.setScalar(Math.max(.001, pa));
     panel.draw(clock);
@@ -341,7 +351,7 @@ function makePanel(w, d) {
 /* ---------- MindAR ---------- */
 const msg = $('#msg'), go = $('#go'), guide = $('#guide');
 let mindar = null;
-let ch = null, bubble = null, panel = null, arVisible = false;
+let ch = null, bubble = null, panel = null, arVisible = false, showing = false;
 let syncSmooth = () => {};
 
 async function start() {
@@ -373,7 +383,7 @@ async function start() {
     // MindARが出す位置・向きをそのまま使わず、なめらかに追いかける入れ物に載せる（ブレ対策）
     const smooth = new THREE.Group(); smooth.matrixAutoUpdate = true; smooth.visible = false;
     scene.add(smooth);
-    // smooth.add(holder);   // ★この1行をコメントアウト（行頭に // ）すると、お辞儀する人と吹き出しが消えます
+    smooth.add(holder);   // ★この1行をコメントアウト（行頭に // ）すると、お辞儀する人と吹き出しが消えます
     panel = makePanel(CFG.panel.width, CFG.panel.depth);
     panel.outer.position.set(CFG.panel.x, CFG.panel.y, 0); panel.outer.rotation.x = THREE.MathUtils.degToRad(CFG.panel.tilt); panel.inner.rotation.y = CFG.panel.yaw;
     smooth.add(panel.outer);
@@ -382,18 +392,23 @@ async function start() {
     let fresh = true;
     syncSmooth = dt => {
       arVisible = anchor.group.visible;
-      if (!anchor.group.visible) { smooth.visible = false; fresh = true; return; }
+      if (!arVisible) {
+        // 名刺が画面から外れても、お辞儀〜セリフが終わるまでは「最後に見えた位置」に表示し続ける
+        // （終わったあとは非表示になり、名刺をもう一度映すと再生されます）
+        if (state !== 'done' && !fresh) { showing = true; smooth.visible = true; }
+        else { showing = false; smooth.visible = false; fresh = true; }
+        return;
+      }
       anchor.group.matrix.decompose(tp, tq, ts);
       if (fresh) { smooth.position.copy(tp); smooth.quaternion.copy(tq); smooth.scale.copy(ts); fresh = false; }
       else {
         const k = 1 - Math.exp(-dt * CFG.smooth);
         smooth.position.lerp(tp, k); smooth.quaternion.slerp(tq, k); smooth.scale.lerp(ts, k);
       }
-      smooth.visible = true;
+      smooth.visible = true; showing = true;
     };
 
-    anchor.onTargetFound = () => { guide.classList.add('hide'); play(); };
-    anchor.onTargetLost = () => { guide.classList.remove('hide'); };
+    anchor.onTargetFound = () => { if (state === 'done') play(); };   // 再生中に見つけ直しても、最初からやり直さない
 
     await mindar.start();
     $('#start').style.display = 'none';
@@ -404,6 +419,7 @@ async function start() {
       const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now;
       update(dt);
       syncSmooth(dt);
+      guide.classList.toggle('hide', showing);   // 何も表示していないときだけ「名刺をかざしてください」を出す
       renderer.render(scene, camera);
     });
   } catch (e) {
