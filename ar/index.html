@@ -70,6 +70,11 @@ const CFG = {
   panel: { x: 0.31, y: 0.08, yaw: -0.35, width: 0.23, depth: 0.03, tilt: 18 },
   /* キャラクターの角度（panel.tilt と同じ意味）。90 = まっすぐ立つ */
   charTilt: 90,
+  /* 名刺を見失ったあと、何秒だけ表示を続けるか。
+     0 = すぐ消す / 1〜1.5 = 一瞬外れても消えない（おすすめ）/ 999 = 終わるまで画面に残す
+     名刺の一部が映っているあいだは、MindAR が追跡を続けるので消えません。
+     完全に映らなくなって lostGrace 秒たつと消え、名刺をもう一度映すと最初から再生されます。 */
+  lostGrace: 1.2,
   yaw: 0,               // 向きの微調整（ラジアン）
   smooth: 5             // 追従の強さ（小さいほどブレにくいが、ゆっくり付いてくる。3〜10くらい）
 };
@@ -365,6 +370,7 @@ async function start() {
       container: $('#ar'),
       imageTargetSrc: './targets.mind',
       filterMinCF: 0.0002, filterBeta: 20,   // 小さいほどブレにくい（その分、動きへの追従は少し遅れます）
+      missTolerance: 12, warmupTolerance: 4,   // 見失ったと判断するまでの猶予（フレーム数）。大きいほど一部しか映らなくても粘る
       uiLoading: 'no', uiScanning: 'no', uiError: 'no'
     });
     const { renderer, scene, camera } = mindar;
@@ -389,16 +395,21 @@ async function start() {
     smooth.add(panel.outer);
     anchor.group.visible = false;
     const tp = new THREE.Vector3(), tq = new THREE.Quaternion(), ts = new THREE.Vector3();
-    let fresh = true;
+    let fresh = true, lostTime = 0;
     syncSmooth = dt => {
       arVisible = anchor.group.visible;
       if (!arVisible) {
-        // 名刺が画面から外れても、お辞儀〜セリフが終わるまでは「最後に見えた位置」に表示し続ける
+        // 名刺を見失っても、CFG.lostGrace 秒のあいだは「最後に見えた位置」に表示し続ける（一瞬のロスト対策）
         // （終わったあとは非表示になり、名刺をもう一度映すと再生されます）
-        if (state !== 'done' && !fresh) { showing = true; smooth.visible = true; }
-        else { showing = false; smooth.visible = false; fresh = true; }
+        lostTime += dt;
+        if (state !== 'done' && !fresh && lostTime < CFG.lostGrace) { showing = true; smooth.visible = true; }
+        else {
+          if (state !== 'done') { setState('done'); wait = 0; }   // 名刺が戻ってきたら最初から再生し直す
+          showing = false; smooth.visible = false; fresh = true;
+        }
         return;
       }
+      lostTime = 0;
       anchor.group.matrix.decompose(tp, tq, ts);
       if (fresh) { smooth.position.copy(tp); smooth.quaternion.copy(tq); smooth.scale.copy(ts); fresh = false; }
       else {
