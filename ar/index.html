@@ -372,7 +372,8 @@ async function start() {
     bubble = makeBubble(CFG.say); bubble.sprite.position.set(.1, 1.52, 0); holder.add(bubble.sprite);
     // MindARが出す位置・向きをそのまま使わず、なめらかに追いかける入れ物に載せる（ブレ対策）
     const smooth = new THREE.Group(); smooth.matrixAutoUpdate = true; smooth.visible = false;
-    smooth.add(holder); scene.add(smooth);
+    scene.add(smooth);
+    // smooth.add(holder);   // ★この1行をコメントアウト（行頭に // ）すると、お辞儀する人と吹き出しが消えます
     panel = makePanel(CFG.panel.width, CFG.panel.depth);
     panel.outer.position.set(CFG.panel.x, CFG.panel.y, 0); panel.outer.rotation.x = THREE.MathUtils.degToRad(CFG.panel.tilt); panel.inner.rotation.y = CFG.panel.yaw;
     smooth.add(panel.outer);
