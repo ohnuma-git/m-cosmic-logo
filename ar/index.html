@@ -16,7 +16,8 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,
 #msg{min-height:1.4em;font-size:13px;color:#ffe9a8}
 #guide{position:fixed;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));z-index:4;text-align:center;font-size:14px;padding:0 16px;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8);transition:opacity .4s}
 #guide.hide{opacity:0}
-#vp{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box;background:rgba(10,14,30,.62)}
+#vp{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box;background:transparent;pointer-events:none}
+#vp>*{pointer-events:auto}
 #vp[hidden]{display:none}
 .vbox{position:relative;width:min(100%,720px);background:#000;border:3px solid #555;box-shadow:8px 8px 0 #9a9a9a}
 #vv{display:block;width:100%;max-height:68vh;background:#000;object-fit:contain}
@@ -24,6 +25,13 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,
 #vsound{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.62);color:#fff;font-size:13px;padding:6px 11px;border-radius:15px;pointer-events:none}
 #vmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:12px;font-size:14px;color:#fff;pointer-events:none}
 #vurl{background:#fff;color:#2a62c4;font-weight:700;font-size:16px;text-decoration:underline;padding:12px 18px;border-radius:12px;word-break:break-all;text-align:center}
+.cssp{width:732px;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif}
+.cssp .vbox{width:720px;border:6px solid #555;box-shadow:14px 14px 0 #9a9a9a}
+.cssp #vv{max-height:none}
+.cssp #vclose{width:76px;height:76px;font-size:48px;top:12px;right:12px}
+.cssp #vsound{font-size:30px;padding:10px 20px;border-radius:30px;left:14px;bottom:14px}
+.cssp #vmsg{font-size:30px}
+.cssp #vurl{display:block;width:max-content;max-width:100%;margin:34px auto 0;font-size:40px;padding:18px 30px;border-radius:20px}
 #vclose:focus-visible,#vurl:focus-visible{outline:3px solid #ffd54a;outline-offset:2px}
 </style>
 </head>
@@ -69,6 +77,7 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,
 <script type="module">
 import * as THREE from "three";
 import { MindARThree } from "mindar-image-three";
+import { CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
 
 /* ===== 調整用の設定（名刺の横幅を 1 とした大きさ。原点は名刺の中心、右が+x、上が+y） ===== */
 const CFG = {
@@ -77,9 +86,10 @@ const CFG = {
   urlText: 'https://www.mcosmic.co.jp/',   // 画面に出す文字
 
   /* 動画の見せ方
-       'overlay' = 画面いっぱいの普通の動画プレイヤーで表示（きれい・確実。おすすめ）
-       '3d'      = 3Dの板に貼って名刺の上に立たせる（端末によって映らないことがある） */
-  videoMode: 'overlay',
+       'html3d'  = 普通の動画プレイヤーを、名刺の上に3Dで立たせる（カメラ映像も見える・画質もきれい。おすすめ）
+       'overlay' = 画面に重ねる普通のプレイヤー（名刺には追従しない。いちばん確実）
+       '3d'      = 動画を3Dの板に貼る（端末によって映らないことがある） */
+  videoMode: 'html3d',
 
   /* ★名刺の面に対する、表示板の角度（度）
        90 = 名刺からまっすぐ立つ / 60 = 少し後ろに倒れる / 30 = 低く寝かせる / 0 = 名刺にぴったり寝る
@@ -185,11 +195,11 @@ function buildUI() {
 }
 
 /* ---------- 動画 ---------- */
-const overlay = CFG.videoMode === 'overlay';
-const video = overlay ? document.getElementById('vv') : document.createElement('video');
+const overlay = CFG.videoMode === 'overlay', html3d = CFG.videoMode === 'html3d', mode3d = !overlay && !html3d;
+const video = mode3d ? document.createElement('video') : document.getElementById('vv');
 video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto'; video.crossOrigin = 'anonymous';
 video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
-if (!overlay) { video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.appendChild(video); }
+if (mode3d) { video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.appendChild(video); }
 video.src = CFG.videoSrc;
 let videoOK = false, videoNote = '動画を読み込み中…';
 fetch(CFG.videoSrc, { method: 'HEAD', cache: 'no-store' })      // 動画ファイルがあるかの確認（仮映像の表示用）
@@ -201,10 +211,10 @@ video.addEventListener('error', () => { videoOK = false; if (!/見つかりま�
 
 /* ---------- 状態 ---------- */
 let ui = null, vtex = null, vcv = null, vctx = null, panelOpen = false, panelT = 0, popT = 0, clock = 0, muted = true, showing = false;
-let arVisible = false, syncSmooth = () => {};
+let arVisible = false, syncSmooth = () => {}, cssSyncRef = () => {};
 
 function openPanel() {
-  panelOpen = true; panelT = 0; ui.panelG.visible = !overlay; ui.btnG.visible = false;   // 再生ボタンは消えて、動画とURLに切り替わる
+  panelOpen = true; panelT = 0; ui.panelG.visible = mode3d; ui.btnG.visible = false;   // 再生ボタンは消えて、動画とURLに切り替わる
   if (overlay) document.getElementById('vp').hidden = false;
   video.muted = muted; const p = video.play(); if (p && p.catch) p.catch(() => {});
 }
@@ -234,7 +244,7 @@ function update(dt) {
     ui.root.scale.setScalar(Math.max(.001, easeOutBack(popT / .5)));
     ui.btn.scale.setScalar(1 + Math.sin(clock * 4) * .05);           // 押してほしいので、ボタンを脈打たせる
     ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
-    if (panelOpen && !overlay) {
+    if (panelOpen && mode3d) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
       if (videoOK) {
         // 動画の1コマずつをキャンバスに写して貼る（VideoTextureが真っ黒になる端末でも映る方法）
@@ -260,7 +270,7 @@ function update(dt) {
   }
 }
 
-if (overlay) {   // 普通の動画プレイヤーの操作（動画をタップ＝音の切り替え、×＝とじる）
+if (overlay || html3d) {   // 普通の動画プレイヤーの操作（動画をタップ＝音の切り替え、×＝とじる）
   document.getElementById('vv').addEventListener('click', () => toggleSound());
   document.getElementById('vclose').addEventListener('click', () => closePanel());
 }
@@ -291,8 +301,24 @@ async function start() {
     // MindARの位置・向きをそのまま使わず、なめらかに追いかける入れ物に載せる（ブレ対策）
     const smooth = new THREE.Group(); smooth.visible = false; smooth.add(ui.board); scene.add(smooth);
     anchor.group.visible = false;
+    // 動画プレイヤー（HTML）を3Dの向きで名刺の上に立たせる：MindARのCSS用シーンに置く（1000px = 名刺の横幅）
+    let cssSync = () => {};
+    if (html3d) {
+      const panelEl = document.createElement('div'); panelEl.className = 'cssp';
+      panelEl.appendChild(document.querySelector('#vp .vbox')); panelEl.appendChild(document.getElementById('vurl'));
+      const cssRoot = new THREE.Group(), cssTilt = new THREE.Group(), cssYaw = new THREE.Group();
+      const cssObj = new CSS3DObject(panelEl); cssObj.visible = false;
+      cssTilt.position.set(CFG.x * 1000, CFG.y * 1000, 0); cssTilt.rotation.x = THREE.MathUtils.degToRad(CFG.tilt); cssYaw.rotation.y = CFG.yaw;
+      cssObj.position.set(CFG.videoX * 1000, 20 + 270, 0);        // 板の下端から、動画とURLの高さの半分だけ上
+      cssYaw.add(cssObj); cssTilt.add(cssYaw); cssRoot.add(cssTilt); mindar.cssScene.add(cssRoot);
+      cssSync = (sm) => {
+        cssRoot.position.copy(sm.position); cssRoot.quaternion.copy(sm.quaternion); cssRoot.scale.copy(sm.scale).multiplyScalar(0.001);
+        cssObj.visible = sm.visible && panelOpen;
+      };
+    }
     const tp = new THREE.Vector3(), tq = new THREE.Quaternion(), ts = new THREE.Vector3();
     let fresh = true, lostTime = 0;
+    cssSyncRef = () => cssSync(smooth);
     syncSmooth = dt => {
       arVisible = anchor.group.visible;
       if (!arVisible) {
@@ -316,7 +342,7 @@ async function start() {
       const r = dom.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const targets = panelOpen ? (overlay ? [] : [ui.closeHit, ui.urlHit, ui.videoHit]) : [ui.btnHit];
+      const targets = panelOpen ? (mode3d ? [ui.closeHit, ui.urlHit, ui.videoHit] : []) : [ui.btnHit];
       const h = ray.intersectObjects(targets, false)[0];
       if (h) onTap(h.object);
     });
@@ -332,6 +358,7 @@ async function start() {
       syncSmooth(dt);
       guide.classList.toggle('hide', showing);   // 何も表示していないときだけ「名刺をかざしてください」を出す
       renderer.render(scene, camera);
+      if (html3d) { cssSyncRef(); mindar.cssRenderer.render(mindar.cssScene, camera); }
     });
   } catch (e) {
     console.error(e);
