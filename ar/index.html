@@ -176,7 +176,7 @@ video.addEventListener('loadeddata', () => { videoOK = true; if (ui && video.vid
 video.addEventListener('error', () => { videoOK = false; if (!/見つかりません/.test(videoNote)) videoNote = '動画を再生できません（エラー' + (video.error ? video.error.code : '?') + '）'; });
 
 /* ---------- 状態 ---------- */
-let ui = null, vtex = null, panelOpen = false, panelT = 0, popT = 0, clock = 0, muted = true, showing = false;
+let ui = null, vtex = null, vcv = null, vctx = null, panelOpen = false, panelT = 0, popT = 0, clock = 0, muted = true, showing = false;
 let arVisible = false, syncSmooth = () => {};
 
 function openPanel() {
@@ -209,7 +209,18 @@ function update(dt) {
     ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
     if (panelOpen) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
-      if (videoOK) { if (!vtex) { vtex = new THREE.VideoTexture(video); vtex.colorSpace = THREE.SRGBColorSpace; } if (ui.videoMat.map !== vtex) { ui.videoMat.map = vtex; ui.videoMat.needsUpdate = true; } }
+      if (videoOK) {
+        // 動画の1コマずつをキャンバスに写して貼る（VideoTextureが真っ黒になる端末でも映る方法）
+        if (!vtex) {
+          const vw = video.videoWidth || 1280, vh = video.videoHeight || 720, sc = Math.min(1, 960 / vw);
+          vcv = document.createElement('canvas'); vcv.width = Math.round(vw * sc); vcv.height = Math.round(vh * sc); vctx = vcv.getContext('2d');
+          vctx.fillStyle = '#000'; vctx.fillRect(0, 0, vcv.width, vcv.height);
+          vtex = new THREE.CanvasTexture(vcv); vtex.colorSpace = THREE.SRGBColorSpace;
+          ui.videoMat.map = vtex; ui.videoMat.needsUpdate = true;
+        }
+        if (video.paused) { const pp = video.play(); if (pp && pp.catch) pp.catch(() => {}); }
+        if (video.readyState >= 2) { vctx.drawImage(video, 0, 0, vcv.width, vcv.height); vtex.needsUpdate = true; }
+      }
       else {                                                 // 仮映像
         const c = ui.ph.userData.cv, g = c.getContext('2d'), w = c.width, h = c.height;
         const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#27407c'); gr.addColorStop(1, '#6b86c9'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
