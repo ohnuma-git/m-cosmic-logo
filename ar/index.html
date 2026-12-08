@@ -16,10 +16,28 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,
 #msg{min-height:1.4em;font-size:13px;color:#ffe9a8}
 #guide{position:fixed;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));z-index:4;text-align:center;font-size:14px;padding:0 16px;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8);transition:opacity .4s}
 #guide.hide{opacity:0}
+#vp{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box;background:rgba(10,14,30,.62)}
+#vp[hidden]{display:none}
+.vbox{position:relative;width:min(100%,720px);background:#000;border:3px solid #555;box-shadow:8px 8px 0 #9a9a9a}
+#vv{display:block;width:100%;max-height:68vh;background:#000;object-fit:contain}
+#vclose{position:absolute;top:6px;right:6px;width:42px;height:42px;border-radius:50%;border:0;background:rgba(0,0,0,.62);color:#fff;font-size:26px;line-height:1;cursor:pointer}
+#vsound{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.62);color:#fff;font-size:13px;padding:6px 11px;border-radius:15px;pointer-events:none}
+#vmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:12px;font-size:14px;color:#fff;pointer-events:none}
+#vurl{background:#fff;color:#2a62c4;font-weight:700;font-size:16px;text-decoration:underline;padding:12px 18px;border-radius:12px;word-break:break-all;text-align:center}
+#vclose:focus-visible,#vurl:focus-visible{outline:3px solid #ffd54a;outline-offset:2px}
 </style>
 </head>
 <body>
 <div id="ar"></div>
+<div id="vp" hidden>
+  <div class="vbox">
+    <video id="vv" muted loop playsinline webkit-playsinline preload="auto"></video>
+    <button id="vclose" type="button" aria-label="とじる">×</button>
+    <div id="vsound">🔇 タップで音を出す</div>
+    <div id="vmsg"></div>
+  </div>
+  <a id="vurl" href="https://www.mcosmic.co.jp/" target="_blank" rel="noopener">https://www.mcosmic.co.jp/</a>
+</div>
 <div id="guide" class="hide" aria-live="polite">名刺全体が画面に入るようにかざしてください</div>
 <div id="start">
   <h1>名刺をカメラにかざしてください</h1>
@@ -57,6 +75,11 @@ const CFG = {
   videoSrc: './video.mp4',                 // 再生する動画（arフォルダに video.mp4 を置く。無い間は仮の映像を表示）
   url: 'https://www.mcosmic.co.jp/',       // タップで開くページ
   urlText: 'https://www.mcosmic.co.jp/',   // 画面に出す文字
+
+  /* 動画の見せ方
+       'overlay' = 画面いっぱいの普通の動画プレイヤーで表示（きれい・確実。おすすめ）
+       '3d'      = 3Dの板に貼って名刺の上に立たせる（端末によって映らないことがある） */
+  videoMode: 'overlay',
 
   /* ★名刺の面に対する、表示板の角度（度）
        90 = 名刺からまっすぐ立つ / 60 = 少し後ろに倒れる / 30 = 低く寝かせる / 0 = 名刺にぴったり寝る
@@ -162,34 +185,38 @@ function buildUI() {
 }
 
 /* ---------- 動画 ---------- */
-const video = document.createElement('video');
+const overlay = CFG.videoMode === 'overlay';
+const video = overlay ? document.getElementById('vv') : document.createElement('video');
 video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto'; video.crossOrigin = 'anonymous';
 video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
-video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
-document.body.appendChild(video);          // iPhoneなどで確実に映像を取り出すため、見えない形で画面に置いておく
+if (!overlay) { video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.appendChild(video); }
 video.src = CFG.videoSrc;
 let videoOK = false, videoNote = '動画を読み込み中…';
 fetch(CFG.videoSrc, { method: 'HEAD', cache: 'no-store' })      // 動画ファイルがあるかの確認（仮映像の表示用）
   .then(r => { if (!r.ok) videoNote = '動画ファイルが見つかりません（' + r.status + '）'; })
   .catch(() => { videoNote = '動画の場所を確認できませんでした'; });
 video.addEventListener('loadeddata', () => { videoOK = true; if (ui && video.videoWidth) ui.layout(video.videoWidth / video.videoHeight); });
-video.addEventListener('error', () => { videoOK = false; if (!/見つかりません/.test(videoNote)) videoNote = '動画を再生できません（エラー' + (video.error ? video.error.code : '?') + '）'; });
+video.addEventListener('error', () => { videoOK = false; if (!/見つかりません/.test(videoNote)) videoNote = '動画を再生できません（エラー' + (video.error ? video.error.code : '?') + '）';
+  const m = document.getElementById('vmsg'); m.textContent = videoNote; m.style.display = 'flex'; });
 
 /* ---------- 状態 ---------- */
 let ui = null, vtex = null, vcv = null, vctx = null, panelOpen = false, panelT = 0, popT = 0, clock = 0, muted = true, showing = false;
 let arVisible = false, syncSmooth = () => {};
 
 function openPanel() {
-  panelOpen = true; panelT = 0; ui.panelG.visible = true; ui.btnG.visible = false;   // 再生ボタンは消えて、動画とURLに切り替わる
+  panelOpen = true; panelT = 0; ui.panelG.visible = !overlay; ui.btnG.visible = false;   // 再生ボタンは消えて、動画とURLに切り替わる
+  if (overlay) document.getElementById('vp').hidden = false;
   video.muted = muted; const p = video.play(); if (p && p.catch) p.catch(() => {});
 }
 function closePanel() {
-  if (!ui) return; panelOpen = false; ui.panelG.visible = false; ui.btnG.visible = true;   // 右上の×で、再生ボタンに戻る
+  if (!ui) return; panelOpen = false; ui.panelG.visible = false; ui.btnG.visible = true;   // ×で、再生ボタンに戻る
+  if (overlay) document.getElementById('vp').hidden = true;
   try { video.pause(); video.currentTime = 0; } catch (e) {}
 }
 function toggleSound() {
   muted = !muted; video.muted = muted;
   ui.snd.map = muted ? ui.sndMuted : ui.sndOn; ui.snd.needsUpdate = true;
+  document.getElementById('vsound').textContent = muted ? '🔇 タップで音を出す' : '🔊 タップで消音';
   if (video.paused) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
 }
 function onTap(obj) {
@@ -207,7 +234,7 @@ function update(dt) {
     ui.root.scale.setScalar(Math.max(.001, easeOutBack(popT / .5)));
     ui.btn.scale.setScalar(1 + Math.sin(clock * 4) * .05);           // 押してほしいので、ボタンを脈打たせる
     ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
-    if (panelOpen) {
+    if (panelOpen && !overlay) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
       if (videoOK) {
         // 動画の1コマずつをキャンバスに写して貼る（VideoTextureが真っ黒になる端末でも映る方法）
@@ -231,6 +258,11 @@ function update(dt) {
       }
     }
   }
+}
+
+if (overlay) {   // 普通の動画プレイヤーの操作（動画をタップ＝音の切り替え、×＝とじる）
+  document.getElementById('vv').addEventListener('click', () => toggleSound());
+  document.getElementById('vclose').addEventListener('click', () => closePanel());
 }
 
 /* ---------- MindAR ---------- */
@@ -266,7 +298,7 @@ async function start() {
       if (!arVisible) {
         lostTime += dt;
         if (!fresh && lostTime < CFG.lostGrace) { showing = true; smooth.visible = true; }   // 一瞬のロストは表示を続ける
-        else { if (showing) closePanel(); showing = false; smooth.visible = false; fresh = true; }
+        else { if (showing && !overlay) closePanel(); showing = false; smooth.visible = false; fresh = true; }
         return;
       }
       lostTime = 0;
@@ -284,7 +316,7 @@ async function start() {
       const r = dom.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const targets = panelOpen ? [ui.closeHit, ui.urlHit, ui.videoHit] : [ui.btnHit];
+      const targets = panelOpen ? (overlay ? [] : [ui.closeHit, ui.urlHit, ui.videoHit]) : [ui.btnHit];
       const h = ray.intersectObjects(targets, false)[0];
       if (h) onTap(h.object);
     });
