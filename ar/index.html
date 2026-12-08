@@ -114,9 +114,16 @@ function buildUI() {
   const root = new THREE.Group(); inner.add(root);       // 登場時の拡大
 
   // 再生ボタン
-  const btnTex = cvTex(512, 512, drawButton);
   const btnG = new THREE.Group(); root.add(btnG);
-  const btn = plane(CFG.buttonSize, CFG.buttonSize, mat(btnTex), 5); btnG.add(btn);
+  // 3Dの再生ボタン：輪（トーラス）＋角を丸めた三角の立体。ゆっくり左右に回る
+  const S = CFG.buttonSize, mint = new THREE.MeshStandardMaterial({ color: '#66ff99', emissive: '#1f8f4f', emissiveIntensity: .35, roughness: .4, metalness: .1 });
+  const btn = new THREE.Group(); btnG.add(btn);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(S * .43, S * .04, 16, 48), mint); btn.add(ring);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(S * .43, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .45 })); disc.position.z = -S * .02; btn.add(disc);
+  const tri = new THREE.Shape(); tri.moveTo(-.19, .24); tri.lineTo(-.19, -.24); tri.lineTo(.24, 0); tri.closePath();
+  const triG = new THREE.ExtrudeGeometry(tri, { depth: .07, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 3 });
+  triG.translate(0, 0, -.035); triG.scale(S, S, S);
+  btn.add(new THREE.Mesh(triG, mint));
   const btnHit = hit(CFG.buttonSize * 1.5, CFG.buttonSize * 1.5); btnG.add(btnHit);
   const labelOpen = cvTex(512, 96, drawLabel('タップして再生')), labelClose = cvTex(512, 96, drawLabel('とじる'));
   const labelMat = mat(labelOpen); const label = plane(CFG.buttonSize * 1.5, CFG.buttonSize * 1.5 * 96 / 512, labelMat, 5); btnG.add(label);
@@ -193,7 +200,8 @@ function update(dt) {
   if (showing) {
     popT += dt;
     ui.root.scale.setScalar(Math.max(.001, easeOutBack(popT / .5)));
-    ui.btn.scale.setScalar(CFG.buttonSize * (panelOpen ? 1 : 1 + Math.sin(clock * 4) * .06));   // 押してほしいので、ボタンを脈打たせる
+    ui.btn.scale.setScalar(1 + Math.sin(clock * 4) * .05);           // 押してほしいので、ボタンを脈打たせる
+    ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
     if (panelOpen) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
       if (videoOK) { if (!vtex) { vtex = new THREE.VideoTexture(video); vtex.colorSpace = THREE.SRGBColorSpace; } if (ui.videoMat.map !== vtex) { ui.videoMat.map = vtex; ui.videoMat.needsUpdate = true; } }
@@ -228,6 +236,8 @@ async function start() {
     });
     const { renderer, scene, camera } = mindar;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 1.3));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(.6, 1, 2); scene.add(sun);
     const anchor = mindar.addAnchor(0);
     ui = buildUI();
     // MindARの位置・向きをそのまま使わず、なめらかに追いかける入れ物に載せる（ブレ対策）
@@ -251,8 +261,9 @@ async function start() {
     };
 
     // タップ判定
+    // MindARは3D描画の上に別の層（CSS用）を重ねるため、タップは外側の枠（#ar）で受ける
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), dom = renderer.domElement;
-    dom.addEventListener('pointerdown', e => {
+    $('#ar').addEventListener('pointerdown', e => {
       if (!showing) return;
       const r = dom.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
