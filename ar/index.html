@@ -168,11 +168,10 @@ function buildUI() {
   const labelMat = mat(labelOpen); const label = plane(CFG.buttonSize * 1.5, CFG.buttonSize * 1.5 * 96 / 512, labelMat, 5); btnG.add(label);
   label.scale.x = CFG.buttonSize * 1.3; label.scale.y = label.scale.x * 96 / 512;
 
-  // 電話ボタン：青い輪＋受話器の立体。動画を開いても残る
+  // 電話ボタン：黒電話の立体。動画を開いても残る
   const phoneG = new THREE.Group(); root.add(phoneG);
-  const P = CFG.phoneSize, blue = new THREE.MeshStandardMaterial({ color: '#7fb4ff', emissive: '#2c5fb8', emissiveIntensity: .35, roughness: .4, metalness: .1 });
+  const P = CFG.phoneSize;
   const phone = new THREE.Group(); phoneG.add(phone);
-  phone.add(new THREE.Mesh(new THREE.TorusGeometry(P * .43, P * .04, 16, 48), blue));
   const pdisc = new THREE.Mesh(new THREE.CircleGeometry(P * .43, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .45 })); pdisc.position.z = -P * .02; phone.add(pdisc);
   // 電話：ローポリの黒電話（フラットシェーディングで面を見せる）。ゆっくり左右に回る
   const ph3 = new THREE.Group(); phone.add(ph3);
@@ -182,10 +181,15 @@ function buildUI() {
   const dark = new THREE.MeshStandardMaterial({ color: '#111114', roughness: .7, flatShading: true });
   const add = (g, m, x, y, z, parent) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); (parent || pm).add(o); return o; };
   const pm = new THREE.Group(); ph3.add(pm); pm.position.y = -.1; pm.scale.setScalar(P * 1.45); pm.rotation.x = .4;
-  const baseM = add(new THREE.CylinderGeometry(.24, .36, .22, 4, 1), body, 0, 0, 0); baseM.rotation.y = Math.PI / 4; baseM.scale.z = .85;
-  const dial = add(new THREE.CylinderGeometry(.13, .14, .03, 12), bodyLt, 0, .12, .01);
-  add(new THREE.CylinderGeometry(.05, .05, .02, 10), cream, 0, .145, .01);
-  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 1.7 + .5; add(new THREE.CylinderGeometry(.022, .022, .02, 6), dark, Math.cos(t) * .095, .14, .01 - Math.sin(t) * .095); }
+  const baseM = add(new THREE.CylinderGeometry(.24, .36, .22, 4, 1).rotateY(Math.PI / 4), body, 0, 0, 0); baseM.scale.z = .85;   // 先に45度回してから奥行きを縮める（手前の面がまっすぐになる）
+  // ダイヤル：本体の手前の斜めの面に貼り付ける（中の +y が面の外向き、-z が面の上方向）
+  const dialG = new THREE.Group(); pm.add(dialG);
+  dialG.position.set(0, 0, .1803);                              // 手前の面の中心
+  dialG.rotation.x = Math.PI / 2 - Math.atan(.0721 / .22);      // 面の傾きに合わせる
+  dialG.scale.setScalar(.74);                                   // 面からはみ出さない大きさ
+  add(new THREE.CylinderGeometry(.13, .14, .03, 12), bodyLt, 0, .01, 0, dialG);
+  add(new THREE.CylinderGeometry(.05, .05, .02, 10), cream, 0, .035, 0, dialG);
+  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 1.7 + .5; add(new THREE.CylinderGeometry(.022, .022, .02, 6), dark, Math.cos(t) * .095, .03, -Math.sin(t) * .095, dialG); }
   [-.11, .11].forEach(x => add(new THREE.BoxGeometry(.05, .12, .06), body, x, .17, -.02));            // 受話器をのせる出っぱり
   add(new THREE.BoxGeometry(.46, .06, .075), body, 0, .285, -.02);                                    // 受話器の柄
   [-.23, .23].forEach(x => {
