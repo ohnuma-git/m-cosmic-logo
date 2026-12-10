@@ -98,7 +98,11 @@ const CFG = {
   yaw: 0,                  // 左右の向き（ラジアン）
   x: 0, y: -0.02,          // 板全体の位置（名刺の中心からのずれ）
 
-  buttonX: 0,              // 再生ボタンの横位置（0=名刺の中央）
+  buttonX: -0.19,          // 再生ボタンの横位置（0=名刺の中央。電話ボタンと並べるので左に寄せている）
+  phone: '+81356432313',   // ★電話番号（国際形式。例：03-1234-5678 → '+81312345678'。ハイフンなし）
+  phoneLabel: '電話をかける',
+  phoneX: 0.19,            // 電話ボタンの横位置（動画を開いたあとは、動画の右横に移る）
+  phoneSize: 0.26,         // 電話ボタンの大きさ
   buttonSize: 0.26,        // 再生ボタンの大きさ
   videoX: 0,               // 動画の横位置（0=名刺の中央。再生ボタンと同じ場所に切り替わって出る）
   videoWidth: 0.72,        // 動画の横幅
@@ -136,6 +140,8 @@ function drawSound(muted) { return (g, w, h) => { g.clearRect(0, 0, w, h); g.fil
   else { g.beginPath(); g.arc(w * .55, h / 2, w * .13, -.9, .9); g.stroke(); g.beginPath(); g.arc(w * .55, h / 2, w * .24, -.9, .9); g.stroke(); } }; }
 
 /* ---------- 表示板（再生ボタン → 動画＋URL） ---------- */
+let lastAspect = 16 / 9;
+const panelOpenNow = () => typeof panelOpen !== 'undefined' && panelOpen;
 function buildUI() {
   const mat = (map, extra = {}) => new THREE.MeshBasicMaterial(Object.assign({ map, transparent: true, depthTest: false }, extra));
   const plane = (w, h, m, order) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); o.scale.set(w, h, 1); o.renderOrder = order; return o; };
@@ -160,6 +166,22 @@ function buildUI() {
   const btnHit = hit(CFG.buttonSize * 1.5, CFG.buttonSize * 1.5); btnG.add(btnHit);
   const labelOpen = cvTex(512, 96, drawLabel('タップして再生')), labelClose = cvTex(512, 96, drawLabel('とじる'));
   const labelMat = mat(labelOpen); const label = plane(CFG.buttonSize * 1.5, CFG.buttonSize * 1.5 * 96 / 512, labelMat, 5); btnG.add(label);
+  label.scale.x = CFG.buttonSize * 1.3; label.scale.y = label.scale.x * 96 / 512;
+
+  // 電話ボタン：青い輪＋受話器の立体。動画を開いても残る
+  const phoneG = new THREE.Group(); root.add(phoneG);
+  const P = CFG.phoneSize, blue = new THREE.MeshStandardMaterial({ color: '#7fb4ff', emissive: '#2c5fb8', emissiveIntensity: .35, roughness: .4, metalness: .1 });
+  const phone = new THREE.Group(); phoneG.add(phone);
+  phone.add(new THREE.Mesh(new THREE.TorusGeometry(P * .43, P * .04, 16, 48), blue));
+  const pdisc = new THREE.Mesh(new THREE.CircleGeometry(P * .43, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .45 })); pdisc.position.z = -P * .02; phone.add(pdisc);
+  const hs = new THREE.Group();                                    // 受話器：弧を描くパイプ＋両端のふくらみ
+  const arc = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.2, .13, 0), new THREE.Vector3(.07, .02, 0), new THREE.Vector3(.13, -.22, 0));
+  hs.add(new THREE.Mesh(new THREE.TubeGeometry(arc, 24, .045, 12, false), blue));
+  [[-.2, .13, 38], [.13, -.22, 38]].forEach(([x, y, a]) => { const e = new THREE.Mesh(new THREE.SphereGeometry(.085, 20, 14), blue); e.scale.set(1.15, .8, .9); e.position.set(x, y, 0); e.rotation.z = THREE.MathUtils.degToRad(a); hs.add(e); });
+  hs.scale.setScalar(P); phone.add(hs);
+  const phoneHit = hit(P * 1.5, P * 1.5); phoneG.add(phoneHit);
+  const phLabel = plane(P * 1.3, P * 1.3 * 96 / 512, mat(cvTex(512, 96, drawLabel(CFG.phoneLabel))), 5); phoneG.add(phLabel);
+  phLabel.position.set(0, -(P / 2 + .045), 0);
 
   // 動画パネル（枠＋影＋動画＋音アイコン＋URL）
   const panelG = new THREE.Group(); root.add(panelG); panelG.visible = false;
@@ -186,12 +208,14 @@ function buildUI() {
     urlMesh.scale.set(vw, urlH, 1); urlMesh.position.set(0, -(vh / 2 + gap + urlH / 2 + pad), 0);
     urlHit.scale.set(vw, urlH * 1.6, 1); urlHit.position.copy(urlMesh.position);
     btnG.position.set(CFG.buttonX, cy, 0);
+    phoneG.position.set(panelOpenNow() ? CFG.videoX + vw / 2 + .2 : CFG.phoneX, cy, 0);
+    lastAspect = aspect;
     label.position.set(0, -(CFG.buttonSize / 2 + .045), 0);
   }
   layout(16 / 9);
   board.position.set(CFG.x, CFG.y, 0);
   board.rotation.x = THREE.MathUtils.degToRad(CFG.tilt); inner.rotation.y = CFG.yaw;
-  return { board, root, btnG, btn, btnHit, label: labelMat, labelOpen, labelClose, panelG, videoMat, videoHit, urlHit, closeHit, snd: sndMat, sndMuted, sndOn, ph, layout };
+  return { board, root, btnG, btn, btnHit, phoneG, phone, phoneHit, label: labelMat, labelOpen, labelClose, panelG, videoMat, videoHit, urlHit, closeHit, snd: sndMat, sndMuted, sndOn, ph, layout };
 }
 
 /* ---------- 動画 ---------- */
@@ -214,12 +238,12 @@ let ui = null, vtex = null, vcv = null, vctx = null, panelOpen = false, panelT =
 let arVisible = false, syncSmooth = () => {}, cssSyncRef = () => {};
 
 function openPanel() {
-  panelOpen = true; panelT = 0; ui.panelG.visible = mode3d; ui.btnG.visible = false;   // 再生ボタンは消えて、動画とURLに切り替わる
+  panelOpen = true; panelT = 0; ui.panelG.visible = mode3d; ui.btnG.visible = false; ui.layout(lastAspect);   // 再生ボタンは消えて、動画とURLに切り替わる
   if (overlay) document.getElementById('vp').hidden = false;
   video.muted = muted; const p = video.play(); if (p && p.catch) p.catch(() => {});
 }
 function closePanel() {
-  if (!ui) return; panelOpen = false; ui.panelG.visible = false; ui.btnG.visible = true;   // ×で、再生ボタンに戻る
+  if (!ui) return; panelOpen = false; ui.panelG.visible = false; ui.btnG.visible = true; ui.layout(lastAspect);   // ×で、再生ボタンに戻る
   if (overlay) document.getElementById('vp').hidden = true;
   try { video.pause(); video.currentTime = 0; } catch (e) {}
 }
@@ -231,6 +255,7 @@ function toggleSound() {
 }
 function onTap(obj) {
   if (obj === ui.btnHit) { if (!panelOpen) openPanel(); }
+  else if (obj === ui.phoneHit) { location.href = 'tel:' + CFG.phone; }   // 電話アプリを開く（端末によっては番号入力済みの画面で止まる）
   else if (obj === ui.closeHit) { closePanel(); }
   else if (obj === ui.videoHit) { toggleSound(); }
   else if (obj === ui.urlHit) { window.open(CFG.url, '_blank', 'noopener'); }
@@ -243,6 +268,7 @@ function update(dt) {
     popT += dt;
     ui.root.scale.setScalar(Math.max(.001, easeOutBack(popT / .5)));
     ui.btn.scale.setScalar(1 + Math.sin(clock * 4) * .05);           // 押してほしいので、ボタンを脈打たせる
+    ui.phone.scale.setScalar(1 + Math.sin(clock * 4 + 1.5) * .05); ui.phone.rotation.z = Math.sin(clock * 9) * .12 * Math.max(0, Math.sin(clock * 1.2));   // 受話器がときどきブルッと揺れる
     ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
     if (panelOpen && mode3d) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
@@ -342,7 +368,7 @@ async function start() {
       const r = dom.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const targets = panelOpen ? (mode3d ? [ui.closeHit, ui.urlHit, ui.videoHit] : []) : [ui.btnHit];
+      const targets = (panelOpen ? (mode3d ? [ui.closeHit, ui.urlHit, ui.videoHit] : []) : [ui.btnHit]).concat([ui.phoneHit]);
       const h = ray.intersectObjects(targets, false)[0];
       if (h) onTap(h.object);
     });
