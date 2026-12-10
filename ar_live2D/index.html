@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live2D AR テスト</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,sans-serif;overflow:hidden}
+#ar{position:fixed;inset:0;overflow:hidden}
+#start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:#27407c}
+#go{font:inherit;font-weight:700;font-size:17px;border:0;border-radius:12px;padding:14px 28px;background:#fff;color:#27407c}
+#status{position:fixed;left:8px;right:8px;bottom:12px;z-index:6;text-align:center;font-size:13px;text-shadow:0 1px 4px #000;pointer-events:none;white-space:pre-line}
+</style>
+</head>
+<body>
+<div id="ar"></div>
+<div id="start">
+  <div>マーカー画像（marker.png）にカメラをかざします</div>
+  <button id="go" type="button" disabled>読み込み中…</button>
+</div>
+<div id="status" role="status"></div>
+
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+ "mindar-image-three":"https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { MindARThree } from "mindar-image-three";
+
+/* ===== 調整用の設定（マーカーの横幅 = 1） ===== */
+const CFG = {
+  target: './targets.mind',
+  core: './live2dcubismcore.min.js',      // 公式SDKから取得して置く
+  model: './model/hibiki.model3.json',    // 実際のファイル名に合わせる
+  height: 1.2,     // 表示の高さ
+  tilt: 60,        // 90=まっすぐ立つ / 0=寝る
+  x: 0, y: 0,      // 足元の位置
+  tex: 1024        // 描画解像度（重ければ 512）
+};
+
+const go = document.getElementById('go'), statusEl = document.getElementById('status');
+const notes = [];
+const say = t => { statusEl.textContent = [...notes, t].filter(Boolean).join('\n'); };
+const script = src => new Promise((ok, ng) => {
+  const s = document.createElement('script'); s.src = src; s.onload = ok;
+  s.onerror = () => ng(new Error(src + ' が読み込めません')); document.head.appendChild(s);
+});
+
+/* Live2D を裏のキャンバスに描く。失敗したら仮の絵を出す（マーカーだけ先に確認できる） */
+async function createAvatar() {
+  try {
+    await script(CFG.core);
+    await script('https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js');
+    await script('https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js');
+    const app = new PIXI.Application({ width: CFG.tex, height: CFG.tex, backgroundAlpha: 0, autoStart: false, antialias: true });
+    const model = await PIXI.live2d.Live2DModel.from(CFG.model, { autoInteract: false, autoUpdate: false });
+    const s = Math.min(CFG.tex / model.width, CFG.tex / model.height);
+    model.scale.set(s); model.anchor.set(0.5, 1); model.position.set(CFG.tex / 2, CFG.tex);
+    app.stage.addChild(model);
+    const groups = Object.keys(model.internalModel.motionManager.definitions);
+    let n = 0;
+    return {
+      canvas: app.view,
+      update(ms) { model.update(ms); app.renderer.render(app.stage); },
+      tap() { if (groups.length) model.motion(groups[n++ % groups.length]); }
+    };
+  } catch (e) {
+    console.error(e);
+    notes.push('Live2D未読み込みのため仮表示中：' + e.message);
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d'); let t = 0, jump = 0;
+    return {
+      canvas: c,
+      update(ms) {
+        t += ms / 1000; jump = Math.max(0, jump - ms / 600);
+        const y = Math.sin(t * 3) * 10 - Math.sin(jump * Math.PI) * 60;
+        g.clearRect(0, 0, 512, 512); g.fillStyle = '#66ff99';
+        g.beginPath(); g.arc(256, 150 + y, 80, 0, 7); g.fill(); g.fillRect(176, 250 + y, 160, 220);
+        g.fillStyle = '#123'; g.font = 'bold 48px sans-serif'; g.textAlign = 'center'; g.fillText('仮', 256, 370 + y);
+      },
+      tap() { jump = 1; }
+    };
+  }
+}
+
+const avatarReady = createAvatar();
+go.disabled = false; go.textContent = 'カメラを起動する';
+
+go.addEventListener('click', async () => {
+  go.disabled = true; go.textContent = '起動中…';
+  try {
+    const avatar = await avatarReady;
+    const head = await fetch(CFG.target, { method: 'HEAD', cache: 'no-store' });
+    if (!head.ok) throw new Error('targets.mind がありません');
+
+    const mindar = new MindARThree({ container: document.getElementById('ar'), imageTargetSrc: CFG.target, filterMinCF: 0.0002, filterBeta: 20 });
+    const { renderer, scene, camera } = mindar;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+
+    const texture = new THREE.CanvasTexture(avatar.canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(CFG.height, CFG.height);
+    geo.translate(0, CFG.height / 2, 0);            // 足元を回転の中心にする
+    const board = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    board.position.set(CFG.x, CFG.y, 0);
+    board.rotation.x = THREE.MathUtils.degToRad(CFG.tilt);
+
+    const anchor = mindar.addAnchor(0);
+    anchor.group.add(board);
+    let visible = false;
+    anchor.onTargetFound = () => { visible = true; say(''); };
+    anchor.onTargetLost = () => { visible = false; say('マーカーをかざしてください'); };
+    renderer.domElement.parentElement.addEventListener('pointerdown', () => { if (visible) avatar.tap(); });
+
+    await mindar.start();
+    document.getElementById('start').remove();
+    say('マーカーをかざしてください');
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const ms = Math.min(clock.getDelta() * 1000, 100);
+      if (visible) { avatar.update(ms); texture.needsUpdate = true; }
+      renderer.render(scene, camera);
+    });
+  } catch (e) {
+    console.error(e);
+    say('起動できませんでした：' + (e && e.message || 'カメラの許可を確認してください'));
+    go.disabled = false; go.textContent = 'もう一度';
+  }
+});
+</script>
+</body>
+</html>
