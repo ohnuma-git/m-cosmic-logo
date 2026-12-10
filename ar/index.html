@@ -174,11 +174,31 @@ function buildUI() {
   const phone = new THREE.Group(); phoneG.add(phone);
   phone.add(new THREE.Mesh(new THREE.TorusGeometry(P * .43, P * .04, 16, 48), blue));
   const pdisc = new THREE.Mesh(new THREE.CircleGeometry(P * .43, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .45 })); pdisc.position.z = -P * .02; phone.add(pdisc);
-  const hs = new THREE.Group();                                    // 受話器：弧を描くパイプ＋両端のふくらみ
-  const arc = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.2, .13, 0), new THREE.Vector3(.07, .02, 0), new THREE.Vector3(.13, -.22, 0));
-  hs.add(new THREE.Mesh(new THREE.TubeGeometry(arc, 24, .045, 12, false), blue));
-  [[-.2, .13, 38], [.13, -.22, 38]].forEach(([x, y, a]) => { const e = new THREE.Mesh(new THREE.SphereGeometry(.085, 20, 14), blue); e.scale.set(1.15, .8, .9); e.position.set(x, y, 0); e.rotation.z = THREE.MathUtils.degToRad(a); hs.add(e); });
-  hs.scale.setScalar(P); phone.add(hs);
+  // 電話：ローポリの黒電話（フラットシェーディングで面を見せる）。ゆっくり左右に回る
+  const ph3 = new THREE.Group(); phone.add(ph3);
+  const body = new THREE.MeshStandardMaterial({ color: '#2b2b30', roughness: .55, metalness: .05, flatShading: true });
+  const bodyLt = new THREE.MeshStandardMaterial({ color: '#4a4a52', roughness: .55, metalness: .05, flatShading: true });
+  const cream = new THREE.MeshStandardMaterial({ color: '#e9e2d0', roughness: .6, flatShading: true });
+  const dark = new THREE.MeshStandardMaterial({ color: '#111114', roughness: .7, flatShading: true });
+  const add = (g, m, x, y, z, parent) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); (parent || pm).add(o); return o; };
+  const pm = new THREE.Group(); ph3.add(pm); pm.position.y = -.1; pm.scale.setScalar(P * 1.45); pm.rotation.x = .4;
+  const baseM = add(new THREE.CylinderGeometry(.24, .36, .22, 4, 1), body, 0, 0, 0); baseM.rotation.y = Math.PI / 4; baseM.scale.z = .85;
+  const dial = add(new THREE.CylinderGeometry(.13, .14, .03, 12), bodyLt, 0, .12, .01);
+  add(new THREE.CylinderGeometry(.05, .05, .02, 10), cream, 0, .145, .01);
+  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 1.7 + .5; add(new THREE.CylinderGeometry(.022, .022, .02, 6), dark, Math.cos(t) * .095, .14, .01 - Math.sin(t) * .095); }
+  [-.11, .11].forEach(x => add(new THREE.BoxGeometry(.05, .12, .06), body, x, .17, -.02));            // 受話器をのせる出っぱり
+  add(new THREE.BoxGeometry(.46, .06, .075), body, 0, .285, -.02);                                    // 受話器の柄
+  [-.23, .23].forEach(x => {
+    const e = add(new THREE.CylinderGeometry(.075, .058, .13, 6), body, x, .235, -.02); e.rotation.z = x < 0 ? .12 : -.12;
+    add(new THREE.BoxGeometry(.05, .012, .04), cream, x, .3, -.02);                                    // 受話器の端のハイライト
+  });
+  const cord = new THREE.CatmullRomCurve3([[-.25, .22, -.02], [-.38, .1, .02], [-.42, -.08, .08], [-.34, -.16, .16], [-.24, -.1, .2], [-.16, -.04, .18]].map(p => new THREE.Vector3(...p)));
+  for (let i = 0; i <= 14; i++) {                                                                      // コード：小さな六角の輪をならべる
+    const t = i / 14, pt = cord.getPoint(t), tg = cord.getTangent(t);
+    const c = add(new THREE.CylinderGeometry(.03, .03, .022, 6), i % 2 ? body : bodyLt, pt.x, pt.y, pt.z);
+    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tg);
+  }
+  const icon = ph3;
   const phoneHit = hit(P * 1.5, P * 1.5); phoneG.add(phoneHit);
   const phLabel = plane(P * 1.3, P * 1.3 * 96 / 512, mat(cvTex(512, 96, drawLabel(CFG.phoneLabel))), 5); phoneG.add(phLabel);
   phLabel.position.set(0, -(P / 2 + .045), 0);
@@ -215,7 +235,7 @@ function buildUI() {
   layout(16 / 9);
   board.position.set(CFG.x, CFG.y, 0);
   board.rotation.x = THREE.MathUtils.degToRad(CFG.tilt); inner.rotation.y = CFG.yaw;
-  return { board, root, btnG, btn, btnHit, phoneG, phone, phoneHit, label: labelMat, labelOpen, labelClose, panelG, videoMat, videoHit, urlHit, closeHit, snd: sndMat, sndMuted, sndOn, ph, layout };
+  return { board, root, btnG, btn, btnHit, phoneG, phone, ph3, phoneHit, label: labelMat, labelOpen, labelClose, panelG, videoMat, videoHit, urlHit, closeHit, snd: sndMat, sndMuted, sndOn, ph, layout };
 }
 
 /* ---------- 動画 ---------- */
@@ -268,7 +288,7 @@ function update(dt) {
     popT += dt;
     ui.root.scale.setScalar(Math.max(.001, easeOutBack(popT / .5)));
     ui.btn.scale.setScalar(1 + Math.sin(clock * 4) * .05);           // 押してほしいので、ボタンを脈打たせる
-    ui.phone.scale.setScalar(1 + Math.sin(clock * 4 + 1.5) * .05); ui.phone.rotation.z = Math.sin(clock * 9) * .12 * Math.max(0, Math.sin(clock * 1.2));   // 受話器がときどきブルッと揺れる
+    ui.phone.scale.setScalar(1 + Math.sin(clock * 4 + 1.5) * .05); ui.ph3.rotation.y = Math.sin(clock * 1.5 + 1) * .75; ui.phone.rotation.z = Math.sin(clock * 9) * .12 * Math.max(0, Math.sin(clock * 1.2));   // 受話器がときどきブルッと揺れる
     ui.btn.rotation.y = Math.sin(clock * 1.5) * .75;                  // ゆっくり左右に回って、立体だと分かるように
     if (panelOpen && mode3d) {
       panelT += dt; ui.panelG.scale.setScalar(Math.max(.001, easeOutBack(panelT / .4)));
