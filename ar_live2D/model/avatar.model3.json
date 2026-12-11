@@ -1,0 +1,10 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "avatar.moc3",
+		"Textures": [
+			"avatar.2048/texture_00.png"
+		],
+		"DisplayInfo": "avatar.cdi3.json"
+	}
+}
